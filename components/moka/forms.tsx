@@ -1,6 +1,6 @@
 'use client'
 /* eslint-disable react/no-unescaped-entities */
-import { useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 
 export function NewsletterSignup({source='site'}:{source?:string}){
  const [email,setEmail]=useState('')
@@ -35,17 +35,32 @@ export function NewsletterSignup({source='site'}:{source?:string}){
 
 type ContactValues={name:string;email:string;phone:string;organization:string;type:string;message:string;budget:string;eventDate:string;website:string;consent:boolean}
 const initial:ContactValues={name:'',email:'',phone:'',organization:'',type:'',message:'',budget:'',eventDate:'',website:'',consent:false}
+const options=['Partenariat de marque','Conférence / événement','Projet business','Autre']
+const questions=['Qu’est-ce que tu veux faire avec Moka ?','Parle-moi de ton projet.','Comment tu t’appelles ?','À quelle adresse peut-on te répondre ?']
+
 export function ContactForm(){
  const [values,setValues]=useState<ContactValues>(initial)
+ const [step,setStep]=useState(0)
  const [busy,setBusy]=useState(false)
  const [reference,setReference]=useState('')
  const [error,setError]=useState('')
+ const heading=useRef<HTMLHeadingElement>(null)
+ const mounted=useRef(false)
+ const requestId=useRef('')
  const set=(field:keyof ContactValues,value:string|boolean)=>setValues(v=>({...v,[field]:value}))
- const mailto='mailto:yakoumobi@gmail.com?subject='+encodeURIComponent('Partenariat / Conférence — '+values.name)+'&body='+encodeURIComponent(Object.entries(values).filter(([k])=>!['consent','website'].includes(k)).map(([k,v])=>k+': '+v).join('\n'))
+ useEffect(()=>{if(mounted.current)heading.current?.focus();else mounted.current=true},[step])
+ const mailto='mailto:yakoumobi@gmail.com?subject='+encodeURIComponent('Collaboration — '+values.type)+'&body='+encodeURIComponent('Nom : '+values.name+'\nE-mail : '+values.email+'\nProjet : '+values.message)
  async function submit(e:FormEvent<HTMLFormElement>){
-   e.preventDefault();setBusy(true);setError('')
+   e.preventDefault()
+   if(busy)return
+   if(step===0){if(values.type)setStep(1);return}
+   if(step===1){if(values.message.trim().length>=20)setStep(2);return}
+   if(step===2){if(values.name.trim().length>=2)setStep(3);return}
+   if(!values.consent)return
+   setBusy(true);setError('')
    try{
-     const response=await fetch('/api/contact',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...values,requestId:crypto.randomUUID()})})
+     if(!requestId.current)requestId.current=crypto.randomUUID()
+     const response=await fetch('/api/contact',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...values,requestId:requestId.current})})
      const result=await response.json()
      if(!response.ok||!result.ok)throw new Error(result.message||'Impossible de confirmer la demande.')
      setReference(result.reference)
@@ -53,15 +68,24 @@ export function ContactForm(){
    finally{setBusy(false)}
  }
  if(reference)return <div className="mk-contact-success" role="status"><span>✓</span><h3>DEMANDE ENREGISTRÉE.</h3><p>Merci ! Ta proposition a été enregistrée sous la référence <strong>{reference}</strong>. Nous reviendrons vers toi si elle correspond aux projets en cours.</p></div>
- return <form className="mk-contact-form" onSubmit={submit}>
-   <div className="mk-contact-grid"><label>TON NOM *<input value={values.name} onChange={e=>set('name',e.target.value)} required minLength={2} maxLength={100} autoComplete="name" placeholder="Nom et prénom"/></label><label>E-MAIL *<input value={values.email} onChange={e=>set('email',e.target.value)} type="email" required maxLength={254} autoComplete="email" placeholder="email@entreprise.com"/></label></div>
-   <div className="mk-contact-grid"><label>WHATSAPP / TÉLÉPHONE<input value={values.phone} onChange={e=>set('phone',e.target.value)} maxLength={32} autoComplete="tel" placeholder="+213…"/></label><label>MARQUE / ORGANISATION<input value={values.organization} onChange={e=>set('organization',e.target.value)} maxLength={160} placeholder="Nom de l'entreprise"/></label></div>
-   <label>TYPE DE COLLABORATION *<select required value={values.type} onChange={e=>set('type',e.target.value)}><option value="">Choisir une catégorie</option><option>Partenariat de marque</option><option>Conférence / événement</option><option>Projet business</option><option>Autre</option></select></label>
-   <label>DÉCRIS TON PROJET *<textarea required minLength={20} maxLength={3500} rows={6} value={values.message} onChange={e=>set('message',e.target.value)} placeholder="Les objectifs, le public, les livrables, les informations importantes…"/></label>
-   <div className="mk-contact-grid"><label>BUDGET INDICATIF<input maxLength={160} value={values.budget} onChange={e=>set('budget',e.target.value)} placeholder="Budget ou fourchette"/></label><label>DATE SOUHAITÉE<input maxLength={40} value={values.eventDate} onChange={e=>set('eventDate',e.target.value)} placeholder="Ex. 15 novembre 2026"/></label></div>
+ return <form id="collaboration" className="mk-contact-form" onSubmit={submit} style={{maxWidth:660,scrollMarginTop:100}}>
+   <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',fontSize:13,color:'#59624c',fontWeight:600}}><span>ÉTAPE {step+1} SUR {questions.length}</span><span>{Math.round((step+1)/questions.length*100)} %</span></div>
+   <div role="progressbar" aria-label="Avancement" aria-valuemin={0} aria-valuemax={questions.length} aria-valuenow={step+1} style={{display:'flex',gap:6}}>
+     {questions.map((_,i)=><span key={i} style={{height:5,flex:1,borderRadius:8,background:i<=step?'#638132':'#cdd3c4'}}/>)}
+   </div>
+   <h3 ref={heading} tabIndex={-1} style={{fontSize:'clamp(24px,5vw,36px)',letterSpacing:'-.035em',lineHeight:1.2,margin:0,outlineOffset:6}}>{questions[step]}</h3>
+   {step===0&&<div style={{display:'grid',gap:10}}>{options.map(option=><button type="button" key={option} onClick={()=>{set('type',option);setError('');setStep(1)}} style={{textAlign:'left',background:values.type===option?'#dce9cf':'#f4f5ef',border:'1px solid #a4ad97',borderRadius:8,minHeight:56,padding:'14px 18px',color:'#20251e',fontSize:16,fontWeight:600,cursor:'pointer'}}>{option}</button>)}</div>}
+   {step===1&&<label htmlFor="mk-brief"><span style={{fontSize:14,fontWeight:400}}>Ton objectif, ta marque et, si tu les connais, ton budget ou ta date.</span><textarea id="mk-brief" aria-label="Décris ton projet" required minLength={20} maxLength={3500} rows={5} value={values.message} onChange={e=>set('message',e.target.value)} placeholder="Je souhaiterais…"/></label>}
+   {step===2&&<label htmlFor="mk-contact-name"><span style={{fontSize:14}}>Ton nom et prénom</span><input id="mk-contact-name" autoComplete="name" required minLength={2} maxLength={100} value={values.name} onChange={e=>set('name',e.target.value)} placeholder="Nom et prénom"/></label>}
+   {step===3&&<>
+     <label htmlFor="mk-contact-email"><span style={{fontSize:14}}>Ton e-mail professionnel</span><input id="mk-contact-email" autoComplete="email" type="email" required maxLength={254} value={values.email} onChange={e=>set('email',e.target.value)} placeholder="email@entreprise.com"/></label>
+     <label className="mk-form-consent"><input type="checkbox" required checked={values.consent} onChange={e=>set('consent',e.target.checked)}/><span>J’accepte l’utilisation de ces informations pour étudier ma demande et me recontacter. <a href="/confidentialite" target="_blank" rel="noreferrer">Confidentialité</a>.</span></label>
+   </>}
    <div className="mk-form-honeypot" aria-hidden="true"><label>Site web<input tabIndex={-1} autoComplete="off" value={values.website} onChange={e=>set('website',e.target.value)}/></label></div>
-   <label className="mk-form-consent"><input type="checkbox" required checked={values.consent} onChange={e=>set('consent',e.target.checked)}/><span>J’accepte l’utilisation de ces informations pour étudier ma demande et me recontacter. <a href="/confidentialite">Confidentialité ↗</a></span></label>
    {error&&<div role="alert" className="mk-form-error">{error}<p>Si nécessaire, <a href={mailto}>envoie ton brief directement par e-mail ↗</a>.</p></div>}
-   <button type="submit" className="mk-contact-submit" disabled={busy}>{busy?'ENREGISTREMENT…':'ENVOYER MA PROPOSITION ↗'}</button>
+   {step>0&&<div style={{display:'flex',gap:12,alignItems:'center',justifyContent:'space-between',flexWrap:'wrap'}}>
+      <button type="button" disabled={busy} onClick={()=>{setError('');setStep(s=>s-1)}} style={{border:0,background:'transparent',color:'#59624c',fontWeight:600,padding:'12px 0',cursor:'pointer'}}>← Retour</button>
+      <button type="submit" className="mk-contact-submit" disabled={busy||(step===1&&values.message.trim().length<20)||(step===2&&values.name.trim().length<2)||(step===3&&(!values.email.trim()||!values.consent))}>{busy?'ENREGISTREMENT…':step===3?'ENVOYER MA PROPOSITION':'CONTINUER'} </button>
+   </div>}
  </form>
 }
